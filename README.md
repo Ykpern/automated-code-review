@@ -1,12 +1,38 @@
 # Automated Code Review
 
-[![Tests](https://github.com/Ykpern/automated-code-review/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/automated-code-review/actions/workflows/tests.yml)
-
 This source review tool turns a handful of common Python mistakes into inspectable rule findings. The important detail is that the analysis parses source instead of running it.
 
-## How it works
+[![Tests](https://github.com/Ykpern/automated-code-review/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/automated-code-review/actions/workflows/tests.yml)
+
+## A mutable default and a syntax error
+
+The sample includes `f(x=[])`, an incomplete function definition and a short valid function. The basic review reports the mutable-default issue; the severity analysis additionally distinguishes the syntax failure and routes attention by its rules.
+
+| Evidence in report | Observed value |
+| --- | --- |
+| Core counts by rule (`rule_counts`) | `{"Mutable default argument": 1}` |
+| Aggregate illustrative severity (`engineering_analysis.severity_total`) | `5` |
+| Line-level risk records (`engineering_analysis.files`) | 3 items; first: `{"file": "bad.py", "findings": [{"line": 1, "rule": "mutable-default", "severity": 2}]}` |
+
+`sources` maps sample filenames to Python text. The code snippets are parsed locally and not executed.
+
+Input from [`examples/scenario.json`](examples/scenario.json):
+
+```json
+{
+  "sources": {
+    "bad.py": "def f(x=[]):\n    return x",
+    "syntax.py": "def incomplete(",
+    "good.py": "def g():\n    return 1"
+  }
+}
+```
+
+## Static evidence rather than generated judgement
 
 The review rules inspect Python syntax and configured AST patterns. A batch workflow counts rule findings and ranks files needing review. The independent AST risk index reports syntax errors, mutable defaults, bare exception handling and parameter-count findings with illustrative severity levels.
+
+AST inspection can locate a concrete pattern and line number without executing submitted source. The numeric severity scheme is an illustrative prioritization score, not a calibrated security rating.
 
 ### AST risk index
 
@@ -35,121 +61,39 @@ flowchart TD
     M --> O["Aggregate severity total"]
 ```
 
-## Getting started
+### Source paths
 
-**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
+| Module | Responsibility | Code entry points |
+| --- | --- | --- |
+| [`review_rules.py`](review_rules.py) | Inspect static review rules | `review` |
+| [`review_batch.py`](review_batch.py) | Review findings report (scenario orchestration) | `base_run`, `run` |
+| [`ast_risk_index.py`](ast_risk_index.py) | Determine AST severity index | `inspect`, `analyze` |
+
+## Boundaries of the checks
+
+The rules cover a limited set of patterns and are not a security audit, type checker or full compiler analysis.
+
+## Reproduce this review
+
+**Runtime:** Python 3.12; no external Python packages required.
 
 ```sh
 git clone https://github.com/Ykpern/automated-code-review.git
 cd automated-code-review
-```
-
-Run the complete example without starting a server:
-
-```sh
 python report_cli.py --input examples/scenario.json --output report.json
 ```
 
-For the interactive workbench, start the local service:
+The report prints to stdout; `--output` also saves JSON.
 
-```sh
-python server.py --port 8000
-```
+## Verification and regression cases
 
-Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
-
-## Input and sample results
-
-`sources` maps sample filenames to Python text. The code snippets are parsed locally and not executed.
-
-| Field | Shape in the fixture |
-| --- | --- |
-| `sources` | object (3 keys) |
-
-The shipped input in `examples/scenario.json` is reproduced below.
-
-```json
-{
-  "sources": {
-    "bad.py": "def f(x=[]):\n    return x",
-    "syntax.py": "def incomplete(",
-    "good.py": "def g():\n    return 1"
-  }
-}
-```
-
-### What to look for in the report
-
-The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
-
-| Result field | Meaning | Sample result |
-| --- | --- | --- |
-| `rule_counts` | Core counts by rule | `{"Mutable default argument": 1}` |
-| `engineering_analysis.severity_total` | Aggregate illustrative severity | `5` |
-| `engineering_analysis.files` | Line-level risk records | 3 items; first: `{"file": "bad.py", "findings": [{"line": 1, "rule": "mutable-default", "severity": 2}]}` |
-
-The `engineering_analysis` section comes from `ast_risk_index.py`. It uses the assumptions described in the implementation notes above.
-
-### Experiment
-
-Add a mutable-default function, a valid function and an incomplete definition; compare the line-level evidence.
-
-## Repository map
-
-| File or directory | Responsibility |
-| --- | --- |
-| [`review_rules.py`](review_rules.py) | Inspect static review rules. |
-| [`review_batch.py`](review_batch.py) | Parse the current scenario and assemble the primary and independent reports. |
-| [`ast_risk_index.py`](ast_risk_index.py) | Determine AST severity index. |
-| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
-| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
-| `server.py` | Loopback HTTP API and static workbench assets. |
-| `client.py` | Local HTTP client with JSON responses and structured errors. |
-| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
-| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
-| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
-| `.github/workflows/tests.yml` | CI commands for the repository. |
-
-## Local API and batch execution
-
-The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
-
-```sh
-python client.py --port 8000 --input examples/scenario.json --output report.json
-```
-
-| Method | Endpoint | Behavior |
-| --- | --- | --- |
-| `GET` | `/api/info` | Project title and request-size metadata. |
-| `GET` | `/api/scenario` | Complete sample scenario. |
-| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
-| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
-
-Example of an equivalent request in PowerShell (with the server running):
-
-```powershell
-curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
-```
-
-Run several scenarios locally without HTTP:
-
-```sh
-python batch_runner.py examples/batch.json --workers 2
-```
-
-Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
-
-## Tests
-
-The scenario and `ast_risk_index.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
-
-A regression check from [`test_ast_risk_index.py`](test_ast_risk_index.py) pins the following sample expectations (excerpt):
+[`test_ast_risk_index.py`](test_ast_risk_index.py) checks the sample invariants, including:
 
 ```python
 self.assertEqual(report['severity_total'], 5)
 ```
 
-Run the same standalone test scripts configured in GitHub Actions:
+Commands in [GitHub Actions](.github/workflows/tests.yml):
 
 ```sh
 python test_review_rules.py
@@ -160,6 +104,38 @@ python test_client.py
 python test_batch_runner.py
 ```
 
-## Scope and trade-offs
+## Change a validation case
 
-The rules cover a limited set of patterns and are not a security audit, type checker or full compiler analysis.
+Add a mutable-default function, a valid function and an incomplete definition; compare the line-level evidence.
+
+<details>
+<summary>Inspect a scenario locally — optional local interfaces</summary>
+
+[`server.py`](server.py) and [`dashboard/`](dashboard/) provide the local editor:
+
+```sh
+python server.py --port 8000
+```
+
+Open <http://127.0.0.1:8000>; edit, run and export JSON.
+
+In another terminal, run the [client](client.py) or [batch runner](batch_runner.py):
+
+```sh
+python client.py --port 8000 --input examples/scenario.json --output report.json
+python batch_runner.py examples/batch.json --workers 2
+```
+
+- Read: `GET /api/info`, `GET /api/scenario`
+- Execute: `POST /api/run`, `POST /api/batch` (body: `{"items": [...], "workers": 2}`)
+- Batch: ID + scenario per entry; 16 items, 4 workers maximum. Ordered results, isolated failures, successful-input SHA-256 fingerprints.
+
+Raw HTTP request in PowerShell:
+
+```powershell
+curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
+```
+
+These interfaces bind to loopback for local experimentation.
+
+</details>
