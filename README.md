@@ -8,20 +8,32 @@ This source review tool turns a handful of common Python mistakes into inspectab
 
 The review rules inspect Python syntax and configured AST patterns. A batch workflow counts rule findings and ranks files needing review. The independent AST risk index reports syntax errors, mutable defaults, bare exception handling and parameter-count findings with illustrative severity levels.
 
+### AST risk index
+
+The independent review differentiates parse failure from supported AST findings and adds severity values for each recorded rule.
+
 ```mermaid
 flowchart TD
-    A["Python source mapping"]
-    B["Inspect static review rules"]
-    C["Determine AST severity index"]
-    D["Review findings report"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
+    A["Python source file"] --> B["Parse source without executing it"]
+    B --> C{"AST available?"}
+    C -->|No| D["Record syntax error and severity"]
+    C -->|Yes| E["Inspect next AST node"]
+    E --> F{"Mutable default argument?"}
+    F -->|Yes| G["Add mutable-default finding"]
+    F -->|No| H{"Bare exception handler?"}
+    G --> H
+    H -->|Yes| I["Add bare-except finding"]
+    H -->|No| J{"Function has more than six positional args?"}
+    I --> J
+    J -->|Yes| K["Add many-parameters finding"]
+    J -->|No| N{"More AST nodes?"}
+    K --> N
+    N -->|Yes| E
+    N -->|No| L["Sort findings by line and rule"]
+    D --> M["File findings"]
+    L --> M
+    M --> O["Aggregate severity total"]
 ```
-
-The two branches use the same input. `ast_risk_index.py` contributes its own findings to the report assembled by `review_batch.py`, so the results can be inspected side by side.
 
 ## Getting started
 
