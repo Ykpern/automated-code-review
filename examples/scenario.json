@@ -1,0 +1,7 @@
+{
+  "sources": {
+    "bad.py": "def f(x=[]):\n    return x",
+    "syntax.py": "def incomplete(",
+    "good.py": "def g():\n    return 1"
+  }
+}
